@@ -2,19 +2,7 @@ name: Publish Docker image
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
-    paths:
-      - 'src/**'
-      - 'assets/**'
-      - 'transcriber/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'pyproject.toml'
-      - 'uv.lock'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - '.github/workflows/release.yml'
 
 permissions:
   contents: read
