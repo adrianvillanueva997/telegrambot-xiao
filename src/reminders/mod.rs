@@ -2,7 +2,10 @@ mod holidays;
 
 use chrono::{Datelike, NaiveDate, Timelike, Utc, Weekday};
 use std::{collections::HashMap, future::Future, time::Duration};
-use teloxide::{prelude::*, types::ChatId};
+use teloxide::{
+    prelude::*,
+    types::{ChatId, ParseMode},
+};
 use tracing::{error, info};
 
 fn events() -> HashMap<String, HashMap<String, String>> {
@@ -27,7 +30,13 @@ fn due(local: chrono::DateTime<chrono_tz::Tz>) -> (bool, bool) {
 }
 
 async fn send(bot: &Bot, chat: ChatId, kind: &'static str, message: String) {
-    match bot.send_message(chat, message).await {
+    let request = bot.send_message(chat, message);
+    let request = if kind == "holiday" {
+        request.parse_mode(ParseMode::Html)
+    } else {
+        request
+    };
+    match request.await {
         Ok(_) => info!(kind, "reminder sent"),
         Err(err) => error!(kind, %err, "reminder send failed"),
     }
@@ -57,7 +66,7 @@ impl Schedule {
         if midnight && self.midnight_sent != Some(date) {
             self.midnight_sent = Some(date);
             if local.weekday() == Weekday::Thu {
-                send("thursday", "Feliz jueves! 🐸".to_string()).await;
+                send("thursday", "¡Feliz jueves! 🐸".to_string()).await;
             }
             if let Some(event) = special_event(events, date) {
                 send("special_date", event.to_string()).await;

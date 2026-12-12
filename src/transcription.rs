@@ -169,7 +169,7 @@ impl Transcriber {
         if u64::from(voice.file.size) > MAX_BYTES || voice.duration.seconds() > MAX_SECONDS {
             bot.send_message(
                 msg.chat.id,
-                "El audio es demasiado largo o grande para transcribir.",
+                "⚠️ Audio is too long or too large to transcribe.\nMaximum: 10 minutes and 20 MB.",
             )
             .reply_parameters(ReplyParameters::new(msg.id))
             .await?;
@@ -178,7 +178,7 @@ impl Transcriber {
         let Ok(permit) = Arc::clone(&self.slots).try_acquire_owned() else {
             bot.send_message(
                 msg.chat.id,
-                "Hay demasiadas transcripciones pendientes. Inténtalo más tarde.",
+                "⚠️ Too many transcriptions are pending. Please try again later.",
             )
             .reply_parameters(ReplyParameters::new(msg.id))
             .await?;
@@ -187,7 +187,7 @@ impl Transcriber {
         let dir = tempfile::tempdir()?;
         download(bot, voice, &dir).await?;
         let status = bot
-            .send_message(msg.chat.id, "Transcribiendo…")
+            .send_message(msg.chat.id, "🎙️ Transcribing…")
             .reply_parameters(ReplyParameters::new(msg.id))
             .await?;
         let (response, mut result) = oneshot::channel();
@@ -236,17 +236,17 @@ impl Transcriber {
                 }
             }
             Ok(Ok(_)) => {
-                bot.edit_message_text(msg.chat.id, status.id, "No se ha detectado voz.")
+                bot.edit_message_text(msg.chat.id, status.id, "⚠️ No speech detected.")
                     .await?;
             }
             Ok(Err(err)) => {
                 warn!(%err, "transcription failed");
-                bot.edit_message_text(msg.chat.id, status.id, "No he podido transcribir el audio.")
+                bot.edit_message_text(msg.chat.id, status.id, "⚠️ Could not transcribe the audio.")
                     .await?;
             }
             Err(err) => {
                 warn!(%err, "transcription worker stopped");
-                bot.edit_message_text(msg.chat.id, status.id, "No he podido transcribir el audio.")
+                bot.edit_message_text(msg.chat.id, status.id, "⚠️ Could not transcribe the audio.")
                     .await?;
             }
         }

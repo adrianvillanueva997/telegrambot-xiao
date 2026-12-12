@@ -19,11 +19,13 @@ cargo run --release
 
 The bot must be able to receive ordinary group messages and documents for Deficiente's features; configure Telegram's bot privacy settings and group permissions accordingly. Do not run another webhook or polling consumer using the same token.
 
+The `/weather` command resolves a city with OpenWeather's Geocoding API and uses the first match; include a country code (for example, `/weather London,GB`) to disambiguate. It then requests current weather separately, so each lookup makes two API calls.
+
 Media downloads are limited to 20 MB and must use a public HTTP(S) address. Redirect destinations are checked against the same restriction, with at most five redirects. FFmpeg conversions have a timeout and output size limit.
 
 ## Reminders
 
-When `REMINDERS_CHAT_ID` is set, the bot sends special-date messages at midnight, the Thursday greeting at midnight on Thursdays, and tomorrow's Spanish public holidays at 21:00, all in `Europe/Madrid`. It queries OpenHolidaysAPI and preserves the original reminders bot's plain-text formatting. Stop the old reminders bot before enabling this scheduler to avoid duplicate messages. Jobs are in memory: reminders missed during downtime are not replayed, and running multiple replicas can send duplicates. `/status` reports feature configuration, not service health. Scheduler startup, sends, and holiday lookup failures are logged; transient holiday lookup failures are retried up to three times. Failed Telegram sends are not retried because delivery can be ambiguous.
+When `REMINDERS_CHAT_ID` is set, the bot sends special-date messages at midnight, the Thursday greeting at midnight on Thursdays, and tomorrow's Spanish public holidays at 21:00, all in `Europe/Madrid`. It queries OpenHolidaysAPI; holiday reminders use Telegram HTML formatting, while special-date messages remain plain text. Stop the old reminders bot before enabling this scheduler to avoid duplicate messages. Jobs are in memory: reminders missed during downtime are not replayed, and running multiple replicas can send duplicates. `/status` reports feature configuration, not service health. Scheduler startup, sends, and holiday lookup failures are logged; transient holiday lookup failures are retried up to three times. Failed Telegram sends are not retried because delivery can be ambiguous.
 
 ## Voice transcription
 

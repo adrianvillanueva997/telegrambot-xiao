@@ -13,16 +13,20 @@ use teloxide::{
 use utils::usernames::Username;
 use weather::openweather::{WeatherError, get_weather};
 
-/// Convert timestamp to formatted time string
-fn format_time(timestamp: i64) -> String {
-    DateTime::from_timestamp(timestamp, 0)
-        .map_or_else(|| "N/A".to_string(), |dt| dt.format("%H:%M").to_string())
+fn format_time(timestamp: i64, offset: i64) -> String {
+    i32::try_from(offset)
+        .ok()
+        .and_then(chrono::FixedOffset::east_opt)
+        .zip(DateTime::from_timestamp(timestamp, 0))
+        .map_or_else(
+            || "N/A".to_string(),
+            |(offset, dt)| dt.with_timezone(&offset).format("%H:%M").to_string(),
+        )
 }
 
-/// Get wind direction with emoji based on degree
 fn get_wind_direction(deg: i64) -> &'static str {
-    match deg {
-        0..=22 => "N ⬇️",
+    match deg.rem_euclid(360) {
+        0..=22 | 338..=359 => "N ⬇️",
         23..=67 => "NE ↙️",
         68..=112 => "E ⬅️",
         113..=157 => "SE ↖️",
@@ -33,50 +37,107 @@ fn get_wind_direction(deg: i64) -> &'static str {
     }
 }
 
-/// Format visibility from meters to read-friendly format
-fn format_visibility(visibility_meters: i64) -> String {
-    let km = visibility_meters / 1000;
-    let remainder = (visibility_meters % 1000) / 100;
-    format!("{visibility_meters}m ({km}.{remainder}km)")
+fn format_weather(weather: &weather::model::OpenWeather) -> String {
+    let description = weather
+        .weather
+        .first()
+        .map_or("N/A", |condition| condition.description.as_str());
+    format!(
+        "🌍 <b>{}, {}</b>\n\n<b>{:.0} °C · {}</b>\nFeels like: {:.0} °C\n\n💨 Wind: {:.0} km/h · {}\n💧 Humidity: {}%\n\n🌅 Sunrise: {} · Sunset: {}",
+        teloxide::utils::html::escape(&weather.name),
+        teloxide::utils::html::escape(&weather.sys.country),
+        weather.main.temp,
+        teloxide::utils::html::escape(description),
+        weather.main.feels_like,
+        weather.wind.speed * 3.6,
+        get_wind_direction(weather.wind.deg),
+        weather.main.humidity,
+        format_time(weather.sys.sunrise, weather.timezone),
+        format_time(weather.sys.sunset, weather.timezone),
+    )
 }
 
 #[derive(BotCommands, Clone)]
-#[command(
-    rename_rule = "lowercase",
-    description = "These commands are supported:"
-)]
+#[command(rename_rule = "lowercase", description = "Available commands:")]
 pub enum Command {
     #[command(description = "display this text.")]
     Help,
     #[command(description = "show configured bot features.")]
     Status,
-    #[command(description = "Let's play some dota!")]
+    #[command(description = "invite players to Dota.")]
     Dota,
-    #[command(description = "Let's play some civilization!")]
+    #[command(description = "invite players to Civilization V.")]
     Civ,
-    #[command(description = "Let's play some csgo!")]
+    #[command(description = "invite players to CS2.")]
     Cs,
-    #[command(description = "Let's play some csgo!")]
+    #[command(description = "invite players to Hunt.")]
     Hunt,
-    #[command(description = "Let's play some hunt!")]
+    #[command(description = "invite players to Pokémon GO.")]
     Pokemongo,
-    #[command(description = "Let's play some pokemongoles!")]
+    #[command(description = "invite players to Gartic or Pinturillo.")]
     Telefonillo,
-    #[command(description = "Let's play some garticphone!")]
+    #[command(description = "show current weather for a location.")]
     Weather { location: String },
-    #[command(description = "Let's play some deadlock!")]
+    #[command(description = "invite players to Deadlock.")]
     Deadlock,
-    #[command(description = "Let's play some overwatch")]
+    #[command(description = "invite players to Overwatch.")]
     Overwatch,
-    #[command(description = "Let's play some Rust!")]
+    #[command(description = "invite players to Rust.")]
     Rust,
 }
 
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod tests {
-    use super::Command;
+    use super::{Command, format_time, format_weather, get_wind_direction};
+    use crate::commands::weather::model::{OpenWeather, Weather};
     use teloxide::utils::command::BotCommands;
+
+    #[test]
+    fn formats_weather_in_the_location_timezone_and_escapes_html() {
+        let mut weather = OpenWeather {
+            name: "A & B".into(),
+            timezone: 3600,
+            weather: vec![Weather {
+                id: 1,
+                main: "Clouds".into(),
+                description: "<cloudy>".into(),
+                icon: "01d".into(),
+            }],
+            ..OpenWeather::default()
+        };
+        weather.sys.country = "ES".into();
+        weather.sys.sunrise = 0;
+        weather.sys.sunset = 3600;
+        weather.main.temp = 18.0;
+        weather.main.feels_like = 17.0;
+        weather.main.humidity = 55;
+        weather.wind.speed = 3.4;
+        weather.wind.deg = 45;
+        assert_eq!(
+            format_weather(&weather),
+            "🌍 <b>A &amp; B, ES</b>\n\n<b>18 °C · &lt;cloudy&gt;</b>\nFeels like: 17 °C\n\n💨 Wind: 12 km/h · NE ↙️\n💧 Humidity: 55%\n\n🌅 Sunrise: 01:00 · Sunset: 02:00"
+        );
+        assert_eq!(format_time(0, -18000), "19:00");
+        assert_eq!(format_time(0, 86400), "N/A");
+        assert_eq!(get_wind_direction(350), "N ⬇️");
+    }
+
+    #[test]
+    fn help_describes_the_correct_commands() {
+        let descriptions = Command::descriptions().to_string();
+        for expected in [
+            "/hunt — invite players to Hunt.",
+            "/pokemongo — invite players to Pokémon GO.",
+            "/telefonillo — invite players to Gartic or Pinturillo.",
+            "/weather — show current weather for a location.",
+        ] {
+            assert!(
+                descriptions.contains(expected),
+                "missing {expected}: {descriptions}"
+            );
+        }
+    }
 
     #[test]
     fn parses_telegram_commands_only() {
@@ -129,15 +190,16 @@ pub async fn commands(bot: Bot, msg: Message, cmd: Command) -> ResponseResult<()
             bot.send_message(
                 msg.chat.id,
                 format!(
-                    "Reminders: {}\nTranscription: {}\nReminder time zone: Europe/Madrid\nConfiguration only; service health is not checked.",
+                    "⚙️ <b>Bot configuration</b>\n\n📅 Reminders: {}\n🎙️ Transcription: {}\n🕒 Reminder time zone: Europe/Madrid\n\nConfiguration only; service health is not checked.",
                     enabled("REMINDERS_CHAT_ID"),
                     enabled("VOSK_MODEL_PATH")
                 ),
             )
+            .parse_mode(ParseMode::Html)
             .await?
         }
         Command::Overwatch => {
-            bot.send_message(msg.chat.id, format!("🎮 <b>Overwatch </b>\n {} {} {} {} {} ",
+            bot.send_message(msg.chat.id, format!("🎮 <b>Overwatch</b>\n\n{} {} {} {} {}",
                 Username::Javi.telegram_handle(),
                 Username::DarkTrainer.telegram_handle(),
                 Username::Red.telegram_handle(),
@@ -282,59 +344,15 @@ pub async fn commands(bot: Bot, msg: Message, cmd: Command) -> ResponseResult<()
                 match get_weather(&location).await {
                     Err(error) => {
                         let message = match error {
-                            WeatherError::NotFound => "❌ No sé dónde está eso, colega. Revisa la ortografía.",
-                            WeatherError::Unavailable => "❌ El servicio del tiempo no está disponible ahora. Inténtalo más tarde.",
+                            WeatherError::NotFound => "❌ Location not found. Check the spelling and try again.",
+                            WeatherError::Unavailable => "⚠️ Weather service unavailable. Please try again later.",
                         };
                         bot.send_message(msg.chat.id, message)
                             .reply_parameters(ReplyParameters::new(msg.id))
                             .await?
                     }
                     Ok(weather) => {
-                        let sunrise = format_time(weather.sys.sunrise);
-                        let sunset = format_time(weather.sys.sunset);
-                        let wind_direction = get_wind_direction(weather.wind.deg);
-                        let visibility_str = format_visibility(weather.visibility);
-                        let message = format!(
-                            r"🌍 <b>{}, {}</b>
-📍 Coordinates: {:.2}°, {:.2}°
-
-🌡️ <b>Temperature</b>
-• Current: <b>{}°C</b> (Feels like: {}°C)
-• Max: {}°C | Min: {}°C
-
-🌦️ <b>Weather Conditions</b>
-• <b>{}</b>
-• {}
-• ☁️ Cloud Coverage: {}%
-
-💨 <b>Wind & Atmosphere</b>
-• Wind: {}m/s {} ({:.0}°)
-• Pressure: {}hPa
-• Humidity: {}%
-• Visibility: {}
-
-🌅 <b>Sun Times</b>
-• Sunrise: {} | Sunset: {}",
-                        teloxide::utils::html::escape(&weather.name),
-                        teloxide::utils::html::escape(&weather.sys.country),
-                        weather.coord.lon,
-                        weather.coord.lat,
-                        weather.main.temp,
-                        weather.main.feels_like,
-                        weather.main.temp_max,
-                        weather.main.temp_min,
-                        weather.weather.first().map_or("N/A".to_string(), |condition| teloxide::utils::html::escape(&condition.main)),
-                        weather.weather.first().map_or("N/A".to_string(), |condition| teloxide::utils::html::escape(&condition.description)),
-                        weather.clouds.all,
-                        weather.wind.speed,
-                        wind_direction,
-                        weather.wind.deg,
-                        weather.main.pressure,
-                        weather.main.humidity,
-                        visibility_str,
-                        sunrise,
-                        sunset
-                    );
+                        let message = format_weather(&weather);
                     bot.send_message(msg.chat.id, message)
                         .parse_mode(ParseMode::Html)
                         .reply_parameters(ReplyParameters::new(msg.id))

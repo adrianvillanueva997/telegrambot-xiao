@@ -141,7 +141,8 @@ mod tests {
             requests[0]
         );
         assert!(requests[0].contains("https://fxtwitter.com/user/status/123"));
-        assert!(requests[0].contains("Anonymous User"));
+        assert!(requests[0].contains("Anonymous user shared:"));
+        assert!(!requests[0].contains("*Anonymous"));
         assert!(requests[1].starts_with("POST /bottest-token/DeleteMessage "));
         assert!(requests[1].contains("42"));
     }
