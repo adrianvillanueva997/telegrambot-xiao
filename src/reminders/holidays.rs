@@ -36,17 +36,6 @@ fn flatten<'a>(regions: &'a [Region], output: &mut Vec<&'a Region>) {
     }
 }
 
-fn escape(text: &str) -> String {
-    let mut output = String::new();
-    for c in text.chars() {
-        if "_*[]()~`>#+-=|{}.!\\".contains(c) {
-            output.push('\\');
-        }
-        output.push(c);
-    }
-    output
-}
-
 fn format_holidays(date: NaiveDate, regions: &[Region], holidays: &[Holiday]) -> Option<String> {
     let mut flat = Vec::new();
     flatten(regions, &mut flat);
@@ -56,7 +45,7 @@ fn format_holidays(date: NaiveDate, regions: &[Region], holidays: &[Holiday]) ->
             continue;
         };
         let mut chars = name.text.chars();
-        let name = escape(&format!(
+        let name = teloxide::utils::html::escape(&format!(
             "{}{}",
             chars
                 .next()
@@ -70,7 +59,7 @@ fn format_holidays(date: NaiveDate, regions: &[Region], holidays: &[Holiday]) ->
                 .iter()
                 .filter(|r| holiday.subdivisions.iter().any(|s| s.code == r.code))
                 .filter_map(|r| r.name.first())
-                .map(|n| format!("_{}_", escape(&n.text)))
+                .map(|n| teloxide::utils::html::escape(&n.text))
                 .collect();
             if names.is_empty() {
                 continue;
@@ -84,13 +73,16 @@ fn format_holidays(date: NaiveDate, regions: &[Region], holidays: &[Holiday]) ->
                     names[names.len() - 1]
                 )
             };
-            format!(" en {list}")
+            format!("\n📍 <b>En:</b> {list}")
         };
-        messages.push(format!(
-            "📅 *Mañana es {name}*{suffix}\n\n🔔 Acuérdate de quitar la alarma 🙏"
-        ));
+        messages.push(format!("{name}{suffix}"));
     }
-    (!messages.is_empty()).then(|| messages.join("\n\n"))
+    (!messages.is_empty()).then(|| {
+        format!(
+            "📅 <b>Mañana es festivo</b>\n\n{}\n\n🔔 Acuérdate de quitar la alarma 🙏",
+            messages.join("\n\n")
+        )
+    })
 }
 
 pub async fn get(
@@ -122,7 +114,7 @@ mod tests {
     #[test]
     fn handles_new_year_and_escapes_formatting() {
         let holidays: Vec<Holiday> = serde_json::from_str(
-            r#"[{"startDate":"2026-01-01","name":[{"text":"año nuevo!"}],"nationwide":true}]"#,
+            r#"[{"startDate":"2026-01-01","name":[{"text":"año nuevo & <fiesta>!"}],"nationwide":true}]"#,
         )
         .unwrap();
         let tomorrow = NaiveDate::from_ymd_opt(2025, 12, 31)
@@ -131,7 +123,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             format_holidays(tomorrow, &[], &holidays).unwrap(),
-            "📅 *Mañana es Año nuevo\\!*\n\n🔔 Acuérdate de quitar la alarma 🙏"
+            "📅 <b>Mañana es festivo</b>\n\nAño nuevo &amp; &lt;fiesta&gt;!\n\n🔔 Acuérdate de quitar la alarma 🙏"
         );
     }
 
@@ -145,9 +137,9 @@ mod tests {
             &holidays,
         )
         .unwrap();
-        assert!(result.contains("*Mañana es Fiesta uno* en _Málaga_"));
-        assert!(result.contains("*Mañana es Fiesta dos* en _Andalucía_ y _Aragón_"));
-        assert!(result.contains("*Mañana es Año nuevo*"));
-        assert!(!result.contains("ignorada"));
+        assert_eq!(
+            result,
+            "📅 <b>Mañana es festivo</b>\n\nFiesta uno\n📍 <b>En:</b> Málaga\n\nFiesta dos\n📍 <b>En:</b> Andalucía y Aragón\n\nAño nuevo\n\n🔔 Acuérdate de quitar la alarma 🙏"
+        );
     }
 }
