@@ -47,9 +47,12 @@ async fn process_video_url(bot: &Bot, msg: &Message, url: &str, convert: bool) -
         .await?;
     if let Err(err) = download_video(url, &input).await {
         tracing::warn!(%err, "video download failed");
-        bot.send_message(msg.chat.id, "El video no existe o no está disponible 😭")
-            .reply_parameters(ReplyParameters::new(msg.id))
-            .await?;
+        bot.send_message(
+            msg.chat.id,
+            "⚠️ The video does not exist or is unavailable.",
+        )
+        .reply_parameters(ReplyParameters::new(msg.id))
+        .await?;
         return Ok(());
     }
     let video = if convert {

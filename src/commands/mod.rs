@@ -26,14 +26,14 @@ fn format_time(timestamp: i64, offset: i64) -> String {
 
 fn get_wind_direction(deg: i64) -> &'static str {
     match deg.rem_euclid(360) {
-        0..=22 | 338..=359 => "N",
-        23..=67 => "NE",
-        68..=112 => "E",
-        113..=157 => "SE",
-        158..=202 => "S",
-        203..=247 => "SW",
-        248..=292 => "W",
-        _ => "NW",
+        0..=22 | 338..=359 => "N ⬇️",
+        23..=67 => "NE ↙️",
+        68..=112 => "E ⬅️",
+        113..=157 => "SE ↖️",
+        158..=202 => "S ⬆️",
+        203..=247 => "SW ↗️",
+        248..=292 => "W ➡️",
+        _ => "NW ↘️",
     }
 }
 
@@ -58,34 +58,31 @@ fn format_weather(weather: &weather::model::OpenWeather) -> String {
 }
 
 #[derive(BotCommands, Clone)]
-#[command(
-    rename_rule = "lowercase",
-    description = "These commands are supported:"
-)]
+#[command(rename_rule = "lowercase", description = "Available commands:")]
 pub enum Command {
     #[command(description = "display this text.")]
     Help,
     #[command(description = "show configured bot features.")]
     Status,
-    #[command(description = "Let's play some dota!")]
+    #[command(description = "invite players to Dota.")]
     Dota,
-    #[command(description = "Let's play some civilization!")]
+    #[command(description = "invite players to Civilization V.")]
     Civ,
-    #[command(description = "Let's play some csgo!")]
+    #[command(description = "invite players to CS2.")]
     Cs,
-    #[command(description = "Let's play some csgo!")]
+    #[command(description = "invite players to Hunt.")]
     Hunt,
-    #[command(description = "Let's play some hunt!")]
+    #[command(description = "invite players to Pokémon GO.")]
     Pokemongo,
-    #[command(description = "Let's play some pokemongoles!")]
+    #[command(description = "invite players to Gartic or Pinturillo.")]
     Telefonillo,
-    #[command(description = "Let's play some garticphone!")]
+    #[command(description = "show current weather for a location.")]
     Weather { location: String },
-    #[command(description = "Let's play some deadlock!")]
+    #[command(description = "invite players to Deadlock.")]
     Deadlock,
-    #[command(description = "Let's play some overwatch")]
+    #[command(description = "invite players to Overwatch.")]
     Overwatch,
-    #[command(description = "Let's play some Rust!")]
+    #[command(description = "invite players to Rust.")]
     Rust,
 }
 
@@ -119,11 +116,27 @@ mod tests {
         weather.wind.deg = 45;
         assert_eq!(
             format_weather(&weather),
-            "🌍 <b>A &amp; B, ES</b>\n\n<b>18 °C · &lt;cloudy&gt;</b>\nFeels like: 17 °C\n\n💨 Wind: 12 km/h · NE\n💧 Humidity: 55%\n\n🌅 Sunrise: 01:00 · Sunset: 02:00"
+            "🌍 <b>A &amp; B, ES</b>\n\n<b>18 °C · &lt;cloudy&gt;</b>\nFeels like: 17 °C\n\n💨 Wind: 12 km/h · NE ↙️\n💧 Humidity: 55%\n\n🌅 Sunrise: 01:00 · Sunset: 02:00"
         );
         assert_eq!(format_time(0, -18000), "19:00");
         assert_eq!(format_time(0, 86400), "N/A");
-        assert_eq!(get_wind_direction(350), "N");
+        assert_eq!(get_wind_direction(350), "N ⬇️");
+    }
+
+    #[test]
+    fn help_describes_the_correct_commands() {
+        let descriptions = Command::descriptions().to_string();
+        for expected in [
+            "/hunt — invite players to Hunt.",
+            "/pokemongo — invite players to Pokémon GO.",
+            "/telefonillo — invite players to Gartic or Pinturillo.",
+            "/weather — show current weather for a location.",
+        ] {
+            assert!(
+                descriptions.contains(expected),
+                "missing {expected}: {descriptions}"
+            );
+        }
     }
 
     #[test]
@@ -177,11 +190,12 @@ pub async fn commands(bot: Bot, msg: Message, cmd: Command) -> ResponseResult<()
             bot.send_message(
                 msg.chat.id,
                 format!(
-                    "Reminders: {}\nTranscription: {}\nReminder time zone: Europe/Madrid\nConfiguration only; service health is not checked.",
+                    "⚙️ <b>Bot configuration</b>\n\n📅 Reminders: {}\n🎙️ Transcription: {}\n🕒 Reminder time zone: Europe/Madrid\n\nConfiguration only; service health is not checked.",
                     enabled("REMINDERS_CHAT_ID"),
                     enabled("VOSK_MODEL_PATH")
                 ),
             )
+            .parse_mode(ParseMode::Html)
             .await?
         }
         Command::Overwatch => {
@@ -330,8 +344,8 @@ pub async fn commands(bot: Bot, msg: Message, cmd: Command) -> ResponseResult<()
                 match get_weather(&location).await {
                     Err(error) => {
                         let message = match error {
-                            WeatherError::NotFound => "❌ No sé dónde está eso, colega. Revisa la ortografía.",
-                            WeatherError::Unavailable => "❌ El servicio del tiempo no está disponible ahora. Inténtalo más tarde.",
+                            WeatherError::NotFound => "❌ Location not found. Check the spelling and try again.",
+                            WeatherError::Unavailable => "⚠️ Weather service unavailable. Please try again later.",
                         };
                         bot.send_message(msg.chat.id, message)
                             .reply_parameters(ReplyParameters::new(msg.id))
