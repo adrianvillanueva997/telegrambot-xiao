@@ -13,7 +13,8 @@ COPY transcriber/pyproject.toml transcriber/pyproject.toml
 RUN UV_PROJECT_ENVIRONMENT=/app/transcriber/.venv uv sync --locked --package xiao-transcriber --no-dev --no-install-project
 
 FROM python-deps AS model
-RUN HOME=/tmp/vosk /app/transcriber/.venv/bin/python -c 'from vosk import Model; Model(lang="es")' \
+ARG MODEL_CACHE_WEEK
+RUN : "$MODEL_CACHE_WEEK" && HOME=/tmp/vosk /app/transcriber/.venv/bin/python -c 'from vosk import Model; Model(lang="es")' \
     && mv /tmp/vosk/.cache/vosk/vosk-model* /opt/vosk-model
 
 FROM python:3.15.3-slim-bookworm

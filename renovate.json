@@ -17,14 +17,9 @@
       "groupName": "Python non-major dependencies"
     },
     {
-      "matchManagers": ["dockerfile"],
+      "matchManagers": ["dockerfile", "github-actions", "mise"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "Docker non-major dependencies"
-    },
-    {
-      "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "GitHub Actions non-major dependencies"
+      "groupName": "CI and build tooling non-major dependencies"
     }
   ]
 }

@@ -56,7 +56,7 @@ jobs:
             changes=$(git diff --name-only "$BASE" "$GITHUB_SHA" -- \
               src/ assets/ transcriber/worker.py transcriber/pyproject.toml \
               Cargo.toml Cargo.lock pyproject.toml uv.lock Dockerfile .dockerignore \
-              .github/workflows/ci.yml .github/workflows/docker-ci.yml .github/workflows/release.yml)
+              .github/workflows/ci.yml .github/workflows/release.yml)
             if [[ -n "$changes" ]]; then
               echo 'changed=true' >> "$GITHUB_OUTPUT"
             else
@@ -64,24 +64,34 @@ jobs:
             fi
           fi
 
-  docker_pr:
-    if: github.event_name == 'pull_request' && needs.image_changes.outputs.changed == 'true'
+  docker:
     needs: image_changes
-    permissions:
-      contents: read
-    uses: ./.github/workflows/docker-ci.yml
-    with:
-      publish: false
-
-  docker_main:
-    if: github.event_name == 'push' && needs.image_changes.outputs.changed == 'true'
-    needs: [image_changes, checks, python]
-    permissions:
-      contents: read
-      packages: write
-    concurrency:
-      group: publish-main-image
-      cancel-in-progress: true
-    uses: ./.github/workflows/docker-ci.yml
-    with:
-      publish: true
+    if: needs.image_changes.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: model_cache
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: telegrambot-xiao:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: MODEL_CACHE_WEEK=${{ steps.model_cache.outputs.week }}
+      - name: Smoke-test container runtime
+        run: |
+          docker run --rm --entrypoint ffmpeg telegrambot-xiao:ci -version
+          docker run --rm --entrypoint /bin/sh -e VOSK_MODEL_PATH=/opt/vosk-model telegrambot-xiao:ci -c '
+            ffmpeg -v error -f lavfi -i anullsrc=r=16000:cl=mono -t 1 -c:a libopus /tmp/silence.ogg &&
+            printf "{\"id\":1,\"path\":\"/tmp/silence.ogg\"}\n" | /app/transcriber/.venv/bin/python /app/transcriber/worker.py
+          ' | grep -F '"text":'
+          if output=$(docker run --rm telegrambot-xiao:ci 2>&1); then
+            echo 'Bot unexpectedly started without configuration' >&2
+            exit 1
+          fi
+          echo "$output" | grep -F 'Cannot get the TELOXIDE_TOKEN env variable'
