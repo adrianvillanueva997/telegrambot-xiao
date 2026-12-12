@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -34,11 +38,41 @@ jobs:
           uv run --locked --all-packages bandit -c pyproject.toml -r .
           uv run --locked --all-packages python -m unittest discover -s transcriber
 
+  image_changes:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.changes.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          else
+            changes=$(git diff --name-only "$BASE" "$GITHUB_SHA" -- \
+              src/ assets/ transcriber/worker.py transcriber/pyproject.toml \
+              Cargo.toml Cargo.lock pyproject.toml uv.lock Dockerfile .dockerignore \
+              .github/workflows/ci.yml .github/workflows/release.yml)
+            if [[ -n "$changes" ]]; then
+              echo 'changed=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'changed=false' >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
   docker:
+    needs: image_changes
+    if: needs.image_changes.outputs.changed == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: model_cache
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -48,7 +82,7 @@ jobs:
           tags: telegrambot-xiao:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          no-cache-filters: model
+          build-args: MODEL_CACHE_WEEK=${{ steps.model_cache.outputs.week }}
       - name: Smoke-test container runtime
         run: |
           docker run --rm --entrypoint ffmpeg telegrambot-xiao:ci -version
