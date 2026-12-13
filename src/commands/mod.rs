@@ -38,22 +38,53 @@ fn get_wind_direction(deg: i64) -> &'static str {
 }
 
 fn format_weather(weather: &weather::model::OpenWeather) -> String {
-    let description = weather
-        .weather
-        .first()
-        .map_or("N/A", |condition| condition.description.as_str());
+    let condition = weather.weather.first();
+    let value = |value: Option<i64>, unit: &str| {
+        value.map_or_else(|| "N/A".to_string(), |v| format!("{v}{unit}"))
+    };
+    let temperature =
+        |value: Option<f64>| value.map_or_else(|| "N/A".to_string(), |v| format!("{v:.1} °C"));
+    let wind_speed = weather
+        .wind
+        .as_ref()
+        .and_then(|wind| wind.speed)
+        .map_or_else(
+            || "N/A".to_string(),
+            |speed| format!("{:.1} km/h", speed * 3.6),
+        );
+    let wind_direction = weather.wind.as_ref().and_then(|wind| wind.deg).map_or_else(
+        || "N/A".to_string(),
+        |deg| format!("{} ({deg}°)", get_wind_direction(deg)),
+    );
+    let sun_time = |timestamp: Option<i64>| {
+        timestamp.map_or_else(
+            || "N/A".to_string(),
+            |time| format_time(time, weather.timezone),
+        )
+    };
     format!(
-        "🌍 <b>{}, {}</b>\n\n<b>{:.0} °C · {}</b>\nFeels like: {:.0} °C\n\n💨 Wind: {:.0} km/h · {}\n💧 Humidity: {}%\n\n🌅 Sunrise: {} · Sunset: {}",
+        "🌍 <b>{}, {}</b>\n📍 {:.2}°, {:.2}°\n\n🌦️ <b>{} · {}</b>\n🌡️ <b>{:.1} °C</b> · feels like {}\n   Current area range: {}–{}\n\n💨 Wind: {} · {}\n💧 Humidity: {} · ☁️ Clouds: {}\n🧭 Pressure: {} · 👁️ Visibility: {}\n\n🌅 Sunrise: {} · Sunset: {} (local time)",
         teloxide::utils::html::escape(&weather.name),
-        teloxide::utils::html::escape(&weather.sys.country),
+        teloxide::utils::html::escape(weather.sys.country.as_deref().unwrap_or("N/A")),
+        weather.coord.lat,
+        weather.coord.lon,
+        teloxide::utils::html::escape(condition.map_or("N/A", |c| &c.main)),
+        teloxide::utils::html::escape(condition.map_or("N/A", |c| &c.description)),
         weather.main.temp,
-        teloxide::utils::html::escape(description),
-        weather.main.feels_like,
-        weather.wind.speed * 3.6,
-        get_wind_direction(weather.wind.deg),
-        weather.main.humidity,
-        format_time(weather.sys.sunrise, weather.timezone),
-        format_time(weather.sys.sunset, weather.timezone),
+        temperature(weather.main.feels_like),
+        temperature(weather.main.temp_min),
+        temperature(weather.main.temp_max),
+        wind_speed,
+        wind_direction,
+        value(weather.main.humidity, "%"),
+        value(weather.clouds.as_ref().and_then(|clouds| clouds.all), "%"),
+        value(weather.main.pressure, " hPa"),
+        weather.visibility.map_or_else(
+            || "N/A".to_string(),
+            |v| format!("{:.1} km ({v} m)", f64::from(v) / 1000.0)
+        ),
+        sun_time(weather.sys.sunrise),
+        sun_time(weather.sys.sunset),
     )
 }
 
@@ -90,37 +121,43 @@ pub enum Command {
 #[allow(clippy::items_after_test_module)]
 mod tests {
     use super::{Command, format_time, format_weather, get_wind_direction};
-    use crate::commands::weather::model::{OpenWeather, Weather};
+    use crate::commands::weather::model::OpenWeather;
     use teloxide::utils::command::BotCommands;
 
     #[test]
     fn formats_weather_in_the_location_timezone_and_escapes_html() {
-        let mut weather = OpenWeather {
-            name: "A & B".into(),
-            timezone: 3600,
-            weather: vec![Weather {
-                id: 1,
-                main: "Clouds".into(),
-                description: "<cloudy>".into(),
-                icon: "01d".into(),
-            }],
-            ..OpenWeather::default()
-        };
-        weather.sys.country = "ES".into();
-        weather.sys.sunrise = 0;
-        weather.sys.sunset = 3600;
-        weather.main.temp = 18.0;
-        weather.main.feels_like = 17.0;
-        weather.main.humidity = 55;
-        weather.wind.speed = 3.4;
-        weather.wind.deg = 45;
+        let weather: OpenWeather = serde_json::from_str(r#"{
+            "coord":{"lat":35.7,"lon":139.74},
+            "name":"A & B", "timezone":3600,
+            "weather":[{"main":"Clouds", "description":"<cloudy>"}],
+            "main":{"temp":18.0,"feels_like":17.0,"temp_min":16.0,"temp_max":19.0,"humidity":55,"pressure":1010},
+            "wind":{"speed":3.4,"deg":45}, "clouds":{"all":75}, "visibility":6000,
+            "sys":{"country":"ES","sunrise":0,"sunset":3600}
+        }"#).unwrap();
         assert_eq!(
             format_weather(&weather),
-            "🌍 <b>A &amp; B, ES</b>\n\n<b>18 °C · &lt;cloudy&gt;</b>\nFeels like: 17 °C\n\n💨 Wind: 12 km/h · NE ↙️\n💧 Humidity: 55%\n\n🌅 Sunrise: 01:00 · Sunset: 02:00"
+            "🌍 <b>A &amp; B, ES</b>\n📍 35.70°, 139.74°\n\n🌦️ <b>Clouds · &lt;cloudy&gt;</b>\n🌡️ <b>18.0 °C</b> · feels like 17.0 °C\n   Current area range: 16.0 °C–19.0 °C\n\n💨 Wind: 12.2 km/h · NE ↙️ (45°)\n💧 Humidity: 55% · ☁️ Clouds: 75%\n🧭 Pressure: 1010 hPa · 👁️ Visibility: 6.0 km (6000 m)\n\n🌅 Sunrise: 01:00 · Sunset: 02:00 (local time)"
         );
         assert_eq!(format_time(0, -18000), "19:00");
         assert_eq!(format_time(0, 86400), "N/A");
         assert_eq!(get_wind_direction(350), "N ⬇️");
+    }
+
+    #[test]
+    fn formats_missing_optional_weather_data() {
+        let weather: OpenWeather = serde_json::from_str(
+            r#"{
+            "coord":{"lat":0,"lon":0}, "name":"Test", "timezone":0,
+            "weather":[{"main":"Clear","description":"clear sky"}],
+            "main":{"temp":10}, "sys":{}
+        }"#,
+        )
+        .unwrap();
+        let output = format_weather(&weather);
+        assert!(output.contains("Current area range: N/A–N/A"));
+        assert!(output.contains("Wind: N/A · N/A"));
+        assert!(output.contains("Humidity: N/A · ☁️ Clouds: N/A"));
+        assert!(output.contains("Sunrise: N/A · Sunset: N/A"));
     }
 
     #[test]
