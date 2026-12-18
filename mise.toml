@@ -1,5 +1,5 @@
 [tools]
 rust = "1.100.1"
 prek = "0.6.1"
-uv = "0.13.15"
+uv = "0.14.0"
 just = "latest"
